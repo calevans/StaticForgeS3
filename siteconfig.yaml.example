@@ -1,0 +1,34 @@
+# S3 media offload configuration.
+#
+# Save this block as siteconfig.d/s3.yaml. StaticForge merges every file in
+# siteconfig.d/ over siteconfig.yaml. You can also paste the block into
+# siteconfig.yaml instead.
+#
+# Credentials never go in this file. Put S3_BUCKET, S3_ACCESS_KEY and the
+# other S3 settings in .env (see .env.example). A `key:` or `secret:` entry
+# under s3_offload is an error, and so is any other key that is not listed
+# below (extensions, public_url, prefix, acl).
+s3_offload:
+  # Required. File extensions to keep in S3 instead of on the web server.
+  # Case-insensitive, letters and digits only, no dot. Must be a list.
+  extensions: [mp3, mp4]
+
+  # Optional. The base URL visitors use to fetch media: a CDN or a custom
+  # domain. Must start with https:// and use only plain host and path
+  # characters: no spaces, quotes, backslashes, username, password, query
+  # string or fragment.
+  # Leave it out to use the bucket URL:
+  #   https://{bucket}.s3.{region}.amazonaws.com
+  # or, when S3_ENDPOINT is set:
+  #   {endpoint}/{bucket}
+  public_url: "https://media.example.com"
+
+  # Optional. A folder inside the bucket, for buckets shared between sites.
+  # Slash-separated names with no leading or trailing slash, no "..", and no
+  # backslash. Leave it out to store files at the top of the bucket.
+  prefix: "my-site"
+
+  # Optional. A canned ACL sent with each upload, such as public-read.
+  # Leave it as ~ (null) for buckets that have ACLs turned off, which is the
+  # default for new AWS buckets.
+  acl: ~

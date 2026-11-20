@@ -3,6 +3,27 @@
     "description": "StaticForge Feature: S3MediaOffload",
     "type": "library",
     "license": "MIT",
+    "authors": [
+        {
+            "name": "Cal Evans",
+            "email": "cal@calevans.com"
+        }
+    ],
+    "require": {
+        "php": "^8.5",
+        "ext-fileinfo": "*",
+        "ext-json": "*",
+        "aws/aws-sdk-php": "^3.366",
+        "eicc/staticforge": "^3.4",
+        "symfony/console": "^8.0"
+    },
+    "require-dev": {
+        "mikey179/vfsstream": "^1.6",
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^10.5",
+        "shipmonk/dead-code-detector": "^0.13.5",
+        "squizlabs/php_codesniffer": "^4.0"
+    },
     "autoload": {
         "psr-4": {
             "Calevans\\StaticForgeS3\\": "src/"
@@ -13,10 +34,25 @@
             "Calevans\\StaticForgeS3\\Tests\\": "tests/"
         }
     },
-    "require": {
-        "php": "^8.4",
-        "aws/aws-sdk-php": "^3.366",
-        "eicc/staticforge": ">=1.14.0"
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true,
+        "allow-plugins": {
+            "eicc/staticforge-installer": true
+        }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "phpstan": "phpstan analyse",
+        "lint": "phpcs",
+        "lint:fix": "phpcbf",
+        "check": [
+            "@lint",
+            "@phpstan",
+            "@test"
+        ]
     },
     "extra": {
         "staticforge": {
