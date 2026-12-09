@@ -88,14 +88,8 @@ final class InvocationContext
 
         // dryRun stays null when the options cannot be parsed: guessing either way could upload or hold back wrongly.
         try {
-            // Same merge Command::mergeApplicationDefinition() does, without calling its @internal API.
-            $definition = new InputDefinition();
-            $definition->setOptions($command->getDefinition()->getOptions());
-            $definition->addOptions($this->application->getDefinition()->getOptions());
-            $definition->setArguments($this->application->getDefinition()->getArguments());
-            $definition->addArguments($command->getDefinition()->getArguments());
             $input = new ArgvInput($argv);
-            $input->bind($definition);
+            $input->bind(self::mergedDefinition($this->application->getDefinition(), $command->getDefinition()));
 
             return [
                 'deploy' => true,
@@ -104,5 +98,30 @@ final class InvocationContext
         } catch (\Throwable) {
             return ['deploy' => true, 'dryRun' => null];
         }
+    }
+
+    /**
+     * Same result as Command::mergeApplicationDefinition(), without calling its @internal API. Once
+     * Application::run() has started the command, its definition already holds the application's arguments and
+     * options, and adding them a second time throws; so only what is missing is added.
+     */
+    private static function mergedDefinition(InputDefinition $application, InputDefinition $command): InputDefinition
+    {
+        $definition = new InputDefinition();
+        $definition->setArguments($application->getArguments());
+        foreach ($command->getArguments() as $argument) {
+            if (!$definition->hasArgument($argument->getName())) {
+                $definition->addArgument($argument);
+            }
+        }
+
+        $definition->setOptions($command->getOptions());
+        foreach ($application->getOptions() as $option) {
+            if (!$definition->hasOption($option->getName())) {
+                $definition->addOption($option);
+            }
+        }
+
+        return $definition;
     }
 }

@@ -10,6 +10,8 @@ use Calevans\StaticForgeS3\Tests\Support\DeployApplication;
 use Calevans\StaticForgeS3\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Input\ArgvInput;
+use Symfony\Component\Console\Output\NullOutput;
 
 final class InvocationContextTest extends TestCase
 {
@@ -102,6 +104,50 @@ final class InvocationContextTest extends TestCase
 
         self::assertTrue($context->isDeploy());
         self::assertFalse($context->isDryRun());
+    }
+
+    /**
+     * The deploy hook asks while site:upload is executing, after Application::run() has already merged the
+     * application definition into the command's own.
+     *
+     * @param list<string> $argv
+     */
+    #[DataProvider('dryRunInvocations')]
+    public function testIsDryRunWorksWhileSiteUploadIsRunning(array $argv): void
+    {
+        $answers = $this->askFromInsideSiteUpload($argv);
+
+        self::assertSame(['deploy' => true, 'dryRun' => true], $answers);
+    }
+
+    public function testIsDryRunIsFalseWhileARealSiteUploadIsRunning(): void
+    {
+        $answers = $this->askFromInsideSiteUpload(['staticforge', 'site:upload', '--no-delete']);
+
+        self::assertSame(['deploy' => true, 'dryRun' => false], $answers);
+    }
+
+    /**
+     * @param list<string> $argv
+     * @return array{deploy: bool, dryRun: bool}|null
+     */
+    private function askFromInsideSiteUpload(array $argv): ?array
+    {
+        $application = DeployApplication::create();
+        $application->setCatchExceptions(false);
+        $context = $this->context($argv, $application);
+        $answers = null;
+        $application->find('site:upload')->setCode(
+            static function () use ($context, &$answers): int {
+                $answers = ['deploy' => $context->isDeploy(), 'dryRun' => $context->isDryRun()];
+
+                return 0;
+            }
+        );
+
+        $application->run(new ArgvInput($argv), new NullOutput());
+
+        return $answers;
     }
 
     public function testIsDeployIsFalseForUnknownCommand(): void

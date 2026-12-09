@@ -1,6 +1,6 @@
 # Plan: Rebuild staticforge-s3 for StaticForge 3.4
 
-Status: revision 2. It folds in the Phase 0 architect and devils-advocate reviews, and Phases 0 and 1 are done. The owner decisions in section 2 are final; do not reopen them.
+Status: revision 3. Phases 0 to 9 are done; section 7 describes the code as built, and section 9 records what the end-to-end run found. What remains is the release (section 10). The owner decisions in section 2 are final; do not reopen them.
 
 Read `CLAUDE.md` first, then the core files it lists. Do not guess a core signature: open the file.
 
@@ -242,7 +242,7 @@ Results are memoised per build, and the memo is reset at `PRE_LOOP`.
 | Event | Priority | Job |
 |-------|----------|-----|
 | `CONSOLE_INIT` | 100 | Register the four commands. Hand the `Application` to `InvocationContext`. Command resolution is lazy. |
-| `PRE_LOOP` | 100 | Build the per-build state. A fresh `BuildState` holds the resolver memo, the compiled regex, captured durations, the promised and unresolved sets, and the tagged set. The base URL and `OUTPUT_DIR` are read here, never earlier. |
+| `PRE_LOOP` | 100 | Build the per-build state. `BuildState` is cleared (captured durations, the promised, unresolved and tagged sets, and rewrite failures), and a fresh `MediaResolver` (with its memo) and `ReferenceRewriter` (with its compiled pattern) are built. The base URL and `OUTPUT_DIR` are read here, never earlier. |
 | `PRE_RENDER` | 40 | Path mode on `audio_file`/`video_file`, rows 1–2 only, for evicted files. Replace the value with the S3 URL. Fill in `audio_size`/`video_size`, `audio_type`/`video_type` and `itunes_duration` from the manifest where the frontmatter doesn't already set them. Runs before the podcast package (50), so the package takes its remote-URL path. |
 | `PRE_RENDER` | 60 | After the podcast package (50). Three jobs: (a) path mode on `audio_url`/`video_url`, all rows; (b) URL mode on every other whole-string metadata value, walking nested arrays; (c) when `audio_file`/`video_file` names a local offloadable file, add the path to the **tagged** set, and record `itunes_duration` if it is set. |
 | `MARKDOWN_CONVERTED` | 100 | URL mode on the body HTML. Runs before podcast show-note capture (900). |
@@ -257,7 +257,9 @@ Results are memoised per build, and the memo is reset at `PRE_LOOP`.
 
 **Errors.** Every listener except `UPLOAD_CHECK_FILE` catches `Throwable`, logs one ERROR, and leaves the event unchanged.
 
-**Sharing captured data.** `BuildState` is owned by a `BuildStateHolder` service that is shared between `Feature` and the commands. This is how captured durations and the tagged set reach `media:upload`'s offloader. `MediaOffloader` receives them as explicit inputs, never from a global.
+**Sharing captured data.** `FeatureFactory` autowires one `BuildState` instance into `Feature`, which hands the same instance to `UploadCommand`. This is how captured durations and the tagged set reach `media:upload`'s offloader. `MediaOffloader` receives them as explicit inputs, never from a global.
+
+**Rewrite failures.** A listener that fails to rewrite a page records the failure in `BuildState` as well as logging it. A normal build carries on; a deploy refuses to upload anything when the list is not empty (`DeployGate`).
 
 ### 6.6 Deploy flow (`site:upload`)
 
@@ -402,7 +404,7 @@ It exits FAILURE if an entry in `objects` is missing from the bucket, or if the 
 
 ## 7. Architecture
 
-The layout uses small final classes, constructor injection and typed value objects. Names can change; responsibilities cannot.
+The layout uses small final classes, constructor injection and typed value objects. This is the code as built.
 
 ```
 src/
@@ -413,23 +415,31 @@ src/
     ConfigFactory.php         site_config + $_ENV -> configs, or an error naming the key
   Console/
     InvocationContext.php     isDeploy(), isDryRun(); the only class that reads argv
+    Text.php                  strips control characters and console markup from untrusted text before printing
   Manifest/
     MediaManifest.php         load, location check, objects, retired, put, retire, save (atomic); key validation
     ManifestEntry.php         readonly: size, sha256, sourceSha256, type, ?duration
     ManifestLocation.php      readonly: bucket, ?endpoint, prefix
+    ManifestLock.php          exclusive flock on s3-media.json.lock around every load-change-save
+  Filesystem/
+    AtomicFile.php            stage beside the destination, fsync, rename or link into place; leftover detection
   Storage/
     ObjectStore.php           interface: put(), headSize(), download(), list(), delete()
     S3ObjectStore.php         the only class that touches the AWS SDK; ctor(S3Client), static fromConfig(BucketConfig)
   Build/
-    BuildState.php            per-build memo, regex, promised/unresolved/tagged sets, durations
-    BuildStateHolder.php      shared between Feature and commands; reset at PRE_LOOP
-    MediaResolver.php         section 6.4
+    BuildState.php            what one build observed: promised/unresolved/tagged sets, durations, rewrite failures
+    MediaResolver.php         section 6.4, memoised per build
     ReferenceRewriter.php     rewriteHtml(), rewriteMetadata(); path mode and URL mode
     PodcastFrontmatter.php    PRE_RENDER 40 fill-in, and the 60 capture
   Offload/
+    SiteSetup.php             lazily resolves config, manifest and object store from the container; locked()
+    ReadySetup.php            readonly: a valid config plus a usable, location-matched manifest
+    SourceTree.php            which source files are offloadable (section 6.3); symlink containment
+    DeployGate.php            section 6.6: the UPLOAD_CHECK_FILE logic, invariants and dry run
     MediaOffloader.php        section 6.7
     OffloadOptions.php        readonly: keep, replace
     OffloadReport.php         readonly result
+    SiteRenderer.php          interface for the one-shot render, so UploadCommand can be tested without core
     TempSiteRender.php        one-shot temp-dir render for media:upload
   Commands/
     UploadCommand.php  DownloadCommand.php  StatusCommand.php  PruneCommand.php
@@ -486,7 +496,7 @@ Accepted when every method is tested with `Aws\MockHandler` for both success and
 
 ### Phase 4: Offload and build integration (backend, then unit-test-writer)
 
-Classes: `MediaOffloader`, `OffloadOptions`, `OffloadReport`, `PodcastFrontmatter`, `BuildStateHolder`, `InvocationContext`, `TempSiteRender`, `Feature`.
+Classes: `MediaOffloader`, `OffloadOptions`, `OffloadReport`, `PodcastFrontmatter`, `InvocationContext`, `TempSiteRender`, `SiteSetup`, `SourceTree`, `DeployGate`, `Feature`.
 
 Accepted when:
 
@@ -574,7 +584,20 @@ Work in the session scratch directory:
 
 **Done** means: `composer check` is green, security findings are closed, and every step above was observed.
 
+#### Result (2026-12-08)
+
+Run against core 3.4.1, the podcast package at `1e72254` and AWS SDK 3.413, with the bucket `heartsntales` and the prefix `sf-s3-e2e-2026-12-08`. Every step above was observed. The deploy steps used core's real `UploadSiteCommand` with a stub `SftpClientInterface` that writes to a local folder. The test objects were deleted afterwards.
+
+What the run found:
+
+- **Every deploy of a configured site failed.** `InvocationContext` merged the application definition into `site:upload`'s definition, but by the time the deploy asks, `Application::run()` has already merged it, and Symfony throws on the duplicate. Detection then reported "cannot parse site:upload options". Fixed by adding only what is missing. The unit tests never ran the application; a regression test now asks from inside a running `site:upload`.
+- **The README named the wrong binary.** Core installs `vendor/bin/staticforge.php`, not `vendor/bin/staticforge`. Fixed.
+- A second run on a site without the podcast package (core and this package only): `site:render`, `media:upload`, `site:render --clean` and `media:status` all behave, and the upload is byte-identical to the source. The podcast integration is optional.
+- Also checked beyond the list: anonymous reads of an object succeed and an anonymous bucket listing is refused; `media:upload` refuses a changed file without `--replace` and replaces it with it; a second and third deploy after an in-deploy offload succeed, with core removing the stale entry once.
+
+Outside this package, reported to the owner, not changed: core's `site:init` writes a sample `content/index.md` with `template: staticforce` while the site template is `sample`, so a fresh site's first render fails; the podcast README uses the same wrong binary name.
+
 ## 10. Owner items
 
-1. Confirm the bucket and prefix before the first real upload (Phase 9).
+1. Done: the bucket and prefix were confirmed before the first real upload.
 2. After release, update the core catalog entry with the provided text, and choose the version tag. `3.4.0` is suggested.
