@@ -10,6 +10,7 @@ Why: a podcast with a few hundred megabytes of MP3s per episode makes a reposito
 
 * StaticForge core `eicc/staticforge` ^3.4.
 * PHP 8.5.
+* Optional: the [StaticForge Podcast](https://github.com/calevans/staticforge-podcast) feature, if you publish podcast episodes. See [Podcast episodes](#podcast-episodes).
 * An S3 bucket, or a bucket on an S3-compatible service (DigitalOcean Spaces, MinIO, and similar), that visitors can read. The package sends the files; it does not make the bucket public. Either allow public reads in the bucket policy, or serve the bucket through a CDN and set `public_url` (see [Configuration](#configuration)).
 * Credentials that can write to the bucket. Typical needs: `s3:PutObject` and `s3:GetObject` for `media:upload` and `media:download`, `s3:ListBucket` for `media:status` and for clear error messages, and `s3:DeleteObject` for `media:prune`.
 
@@ -26,7 +27,7 @@ composer require calevans/staticforge-s3
 Next, ask core to copy the example config files into your project. Run this from your project root:
 
 ```bash
-php vendor/bin/staticforge feature:setup calevans/staticforge-s3
+php vendor/bin/staticforge.php feature:setup calevans/staticforge-s3
 ```
 
 This copies two files into your project root:
@@ -41,7 +42,7 @@ It doesn't change `siteconfig.yaml` or `.env`. You finish the setup yourself:
 3. Copy the variables from `.env.example.staticforge-s3` into your `.env` and fill in your values.
 4. Delete the two `.example.staticforge-s3` files.
 
-Run `php vendor/bin/staticforge media:status` to confirm that the settings load and the bucket is reachable. It prints `Status: OK.` when they do.
+Run `php vendor/bin/staticforge.php media:status` to confirm that the settings load and the bucket is reachable. It prints `Status: OK.` when they do.
 
 ## Configuration
 
@@ -165,12 +166,12 @@ A link is matched when it is a root-relative path (`/assets/x.mp3`) or an absolu
 Offload new media in five steps. This keeps uploads out of the deploy, where a long upload can cost you the server connection.
 
 1. **Add the media.** Put the file under `content/`, for example `content/assets/audio/episode-12.mp3`, and link to it with its site path, `/assets/audio/episode-12.mp3`.
-2. **Preview.** Run `php vendor/bin/staticforge site:render`. Links still point to the local file, so you can check the page.
-3. **Upload.** Run `php vendor/bin/staticforge media:upload`. The package renders your site, uploads each new file, checks the file's size in the bucket, saves `s3-media.json`, and deletes the local copy.
+2. **Preview.** Run `php vendor/bin/staticforge.php site:render`. Links still point to the local file, so you can check the page.
+3. **Upload.** Run `php vendor/bin/staticforge.php media:upload`. The package renders your site, uploads each new file, checks the file's size in the bucket, saves `s3-media.json`, and deletes the local copy.
 4. **Commit `s3-media.json`.** Commit it along with your content changes.
-5. **Deploy.** Run `php vendor/bin/staticforge site:upload`. The pages go to your server with S3 URLs. The media does not.
+5. **Deploy.** Run `php vendor/bin/staticforge.php site:upload`. The pages go to your server with S3 URLs. The media does not.
 
-After step 3, run `php vendor/bin/staticforge site:render --clean` to preview with S3 URLs and to clear the old copies of the media out of `public/`.
+After step 3, run `php vendor/bin/staticforge.php site:render --clean` to preview with S3 URLs and to clear the old copies of the media out of `public/`.
 
 ### Offloading during a deploy
 
@@ -187,7 +188,7 @@ A deploy stops, and sends nothing, in these cases:
 To see what a deploy would offload without changing anything, run a dry run:
 
 ```bash
-php vendor/bin/staticforge site:upload --test
+php vendor/bin/staticforge.php site:upload --test
 ```
 
 It prints one line per file and makes no S3 calls, no manifest changes and no deletions:
@@ -215,9 +216,9 @@ The lock is advisory, and it only works where the filesystem supports file locks
 Renders the site, uploads each designated file that is not yet in the bucket, and deletes the local copy after it checks the upload.
 
 ```bash
-php vendor/bin/staticforge media:upload
-php vendor/bin/staticforge media:upload --keep
-php vendor/bin/staticforge media:upload --replace=assets/audio/episode-12.mp3
+php vendor/bin/staticforge.php media:upload
+php vendor/bin/staticforge.php media:upload --keep
+php vendor/bin/staticforge.php media:upload --replace=assets/audio/episode-12.mp3
 ```
 
 | Option | What it does |
@@ -249,9 +250,9 @@ A designated file that the build never publishes is listed as `not in the build,
 Restores offloaded files into `content/` from the bucket.
 
 ```bash
-php vendor/bin/staticforge media:download
-php vendor/bin/staticforge media:download assets/audio/episode-12.mp3
-php vendor/bin/staticforge media:download assets/audio --force
+php vendor/bin/staticforge.php media:download
+php vendor/bin/staticforge.php media:download assets/audio/episode-12.mp3
+php vendor/bin/staticforge.php media:download assets/audio --force
 ```
 
 | Argument or option | What it does |
@@ -275,7 +276,7 @@ Done: 1 downloaded, 0 skipped, 0 failed.
 Compares your local files, the manifest and the bucket. It changes nothing.
 
 ```bash
-php vendor/bin/staticforge media:status
+php vendor/bin/staticforge.php media:status
 ```
 
 It reports:
@@ -295,8 +296,8 @@ It ends with `Status: OK.`, or with an error status and `Status: N object(s) mis
 Deletes from the bucket only the files listed under `retired` in the manifest. It never deletes anything else.
 
 ```bash
-php vendor/bin/staticforge media:prune
-php vendor/bin/staticforge media:prune --force
+php vendor/bin/staticforge.php media:prune
+php vendor/bin/staticforge.php media:prune --force
 ```
 
 Without `--force`, it prints where it would delete and what, and deletes nothing:
@@ -328,7 +329,7 @@ Retiring removes a file from your site and from the bucket.
    ```
 
 3. Commit the manifest.
-4. Run `php vendor/bin/staticforge media:prune` to check the list, then `php vendor/bin/staticforge media:prune --force` to delete.
+4. Run `php vendor/bin/staticforge.php media:prune` to check the list, then `php vendor/bin/staticforge.php media:prune --force` to delete.
 5. Commit the manifest again. The deleted paths are gone from `retired`.
 
 A path can't be in both `objects` and `retired`. If a file is in `retired` and you put a local file with that path and a designated extension back under `content/`, `media:upload` stops. Remove the path from `retired` first.
@@ -338,7 +339,7 @@ A path can't be in both `objects` and `retired`. If a file is in `retired` and y
 To publish a new version of a file that is already in S3:
 
 1. Put the new file at the same path under `content/`.
-2. Run `php vendor/bin/staticforge media:upload --replace=assets/audio/episode-12.mp3`.
+2. Run `php vendor/bin/staticforge.php media:upload --replace=assets/audio/episode-12.mp3`.
 3. Commit `s3-media.json`.
 
 Without `--replace`, the command stops with `differs from the copy in S3`, so a stale local file can never overwrite a newer one. `--replace` always uploads the file at that path again and updates its manifest entry, whether or not the file changed. If you use a CDN, it may keep serving the old file until its cache expires.
@@ -350,17 +351,17 @@ Name each path you want to overwrite. Other files in the same run are handled as
 If `media:status` lists a file under `Missing from the bucket`, or `media:upload` stops with `S3 reports no object for PATH`, the manifest says the file is in S3 but it isn't. Upload it again. You don't need to edit the manifest.
 
 1. Put the file back at its path under `content/`. If you no longer have it, restore it from a backup. `media:download` can't help, because the object is gone.
-2. Run `php vendor/bin/staticforge media:upload --replace=assets/audio/episode-12.mp3`.
-3. Run `php vendor/bin/staticforge media:status` and check for `Status: OK.`
+2. Run `php vendor/bin/staticforge.php media:upload --replace=assets/audio/episode-12.mp3`.
+3. Run `php vendor/bin/staticforge.php media:status` and check for `Status: OK.`
 4. Commit `s3-media.json`, which has a fresh entry for the file.
 
 ## Re-tag an offloaded podcast episode
 
 The S3 copy of an episode keeps the ID3 tags it was uploaded with. When you change the episode's title, cover art or other tagged frontmatter, upload a new tagged copy:
 
-1. Run `php vendor/bin/staticforge media:download assets/audio/episode-12.mp3`. This restores the file to `content/` from S3. If a file is already there, the command skips it; add `--force` only if you want to replace it.
+1. Run `php vendor/bin/staticforge.php media:download assets/audio/episode-12.mp3`. This restores the file to `content/` from S3. If a file is already there, the command skips it; add `--force` only if you want to replace it.
 2. Change the episode's frontmatter.
-3. Run `php vendor/bin/staticforge media:upload --replace=assets/audio/episode-12.mp3`. The Podcast Feature tags the file again during the render, and the package uploads the new copy.
+3. Run `php vendor/bin/staticforge.php media:upload --replace=assets/audio/episode-12.mp3`. The Podcast Feature tags the file again during the render, and the package uploads the new copy.
 4. Commit `s3-media.json`.
 
 Without step 1, there is no local file for the Podcast Feature to tag. Without `--replace` in step 3, the package keeps the old S3 copy.
@@ -373,12 +374,14 @@ The manifest records the bucket, endpoint and prefix its files live in. If your 
 2. Change `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION` and `prefix` in your settings to the new values.
 3. Edit the `location` block in `s3-media.json` to match: `bucket`, `endpoint` (`null` when you don't use one) and `prefix` (`""` when you don't use one).
 4. Change `public_url` if the address visitors use changed.
-5. Run `php vendor/bin/staticforge media:status`. It should print `Status: OK.`, which confirms every file is in the new bucket.
+5. Run `php vendor/bin/staticforge.php media:status`. It should print `Status: OK.`, which confirms every file is in the new bucket.
 6. Commit the manifest and the config.
 
 ## Podcast episodes
 
-This package works with the [StaticForge Podcast](https://github.com/calevans/staticforge-podcast) feature. You don't change how you write episodes: `audio_file` and `video_file` keep their local paths.
+This section applies only if your site uses the [StaticForge Podcast](https://github.com/calevans/staticforge-podcast) feature. That feature is optional: this package does not require it, and on a site without it everything else in this README works the same. Each file is uploaded exactly as it is in `content/`.
+
+With the Podcast Feature, you don't change how you write episodes: `audio_file` and `video_file` keep their local paths.
 
 ```markdown
 ---
@@ -415,7 +418,7 @@ Do ignore `.env`, as you already do. It holds your credentials.
 These are known and are not worked around.
 
 * **The package reads the command line to detect a deploy.** StaticForge has no way to tell a feature which command is running, so the package reads `argv`. It recognizes `site:upload`, abbreviations of it, and its `--test` and `--dry-run` options. If you run StaticForge any other way than its own CLI, the run counts as a normal build, and the deploy refuses to offload new files and tells you to run `media:upload` first. If the run is `site:upload` but its options can't be parsed, the deploy stops rather than guess whether it is a dry run.
-* **An option that takes a value, placed before the command name, hides the deploy.** In `php vendor/bin/staticforge --url https://example.com site:upload`, the command line parser reads `https://example.com` as the command name. The package doesn't see a deploy, and the deploy stops with `run media:upload first`. Put options after the command name, or write the value with an equals sign: `--url=https://example.com site:upload`.
+* **An option that takes a value, placed before the command name, hides the deploy.** In `php vendor/bin/staticforge.php --url https://example.com site:upload`, the command line parser reads `https://example.com` as the command name. The package doesn't see a deploy, and the deploy stops with `run media:upload first`. Put options after the command name, or write the value with an equals sign: `--url=https://example.com site:upload`.
 * **Core deletes offloaded files from your web server on the next deploy.** A file that `site:upload` offloaded has been recorded as uploaded. On the next deploy it is no longer in the build, so core treats it as stale and deletes it from the server. If more than 10 files, or 25% of the files core tracks, are stale in one deploy, core's delete guard stops the cleanup. Rerun with `--force-delete`: these deletions are expected.
 * **The server connection sits idle while media uploads.** During a deploy, the connection to your web server is already open while files go to S3. A large upload can outlast the server's idle timeout, and then sending the pages fails after the media was offloaded. Run the deploy again; it recovers. To avoid it, use the [recommended workflow](#the-recommended-workflow).
 * **Only the host in your site URL is matched.** Absolute links are rewritten only when they start with `SITE_BASE_URL` (and, during a deploy, `UPLOAD_URL`). A link that uses a different host, such as `www.example.com` when your site URL is `example.com`, is not rewritten. Protocol-relative links (`//example.com/...`), links to other hosts, and document-relative paths (`../x.mp3`) are not rewritten either.
@@ -437,7 +440,7 @@ A reused page is not written to disk again. So after `media:upload`, the pages i
 To get S3 links in `public/` right after an upload, run:
 
 ```bash
-php vendor/bin/staticforge site:render --clean
+php vendor/bin/staticforge.php site:render --clean
 ```
 
 `--clean` empties `public/` first, so every page is rendered again. Use a full `site:render`, not `--incremental`, for anything you publish.
@@ -524,7 +527,7 @@ The local file at that path is not the file in S3. If you meant to publish a new
 The copy of the file in the build doesn't match your source. Run the command again. If it keeps happening, make sure no other process is changing the file.
 
 **`Build output for PATH is not the N bytes the podcast package recorded; the build copy is partial or stale`**
-The tagged copy of an episode isn't the length the Podcast Feature reported. Run the command again. If it keeps happening, make sure no other process is changing the file or the `public/` folder, then run `php vendor/bin/staticforge site:render` and check it for errors.
+The tagged copy of an episode isn't the length the Podcast Feature reported. Run the command again. If it keeps happening, make sure no other process is changing the file or the `public/` folder, then run `php vendor/bin/staticforge.php site:render` and check it for errors.
 
 **`Another media operation is running; wait for it to finish`**
 Another `media:upload`, `media:prune --force`, `media:download --force` or `site:upload` holds the lock on `s3-media.json`. Wait for it to end, then run your command again. If you are sure nothing else is running, a terminal or script may be stuck; close it. You never need to delete `s3-media.json.lock`.
@@ -536,7 +539,7 @@ The folder holding `s3-media.json` is on a filesystem without file locking, such
 The package can't create the lock file in your project folder. Check that the folder is writable by the user running the command.
 
 **`S3 reports no object for PATH but the manifest expects N bytes; local copy kept`** (or `S3 reports N bytes for ...`)
-The upload didn't arrive intact, or something changed or removed the object. Your local file is kept. Upload it again with `php vendor/bin/staticforge media:upload --replace=PATH`. You don't need to edit the manifest.
+The upload didn't arrive intact, or something changed or removed the object. Your local file is kept. Upload it again with `php vendor/bin/staticforge.php media:upload --replace=PATH`. You don't need to edit the manifest.
 
 **`Upload of "KEY" failed: ...`** or **`HEAD of "KEY" failed: ...`**
 S3 refused or didn't answer. The text after the colon is S3's reason. Common causes are a wrong region, wrong credentials, a name that doesn't match a bucket, or credentials without permission. Fix it and run again. Files that were already uploaded stay recorded.
@@ -552,7 +555,7 @@ The upload worked, but the package didn't delete the local file. Nothing is lost
 * `kept by --keep`: you asked for this.
 
 **`Site generation failed; check the logs`** or **`N file(s) failed to render: ...`**
-The render that `media:upload` runs failed, so nothing was uploaded. Run `php vendor/bin/staticforge site:render` to see the error for that page, fix it, and try again.
+The render that `media:upload` runs failed, so nothing was uploaded. Run `php vendor/bin/staticforge.php site:render` to see the error for that page, fix it, and try again.
 
 **`--replace is not a valid media path: ...`**
 Give a path under `content/`, such as `assets/audio/episode-12.mp3`.
