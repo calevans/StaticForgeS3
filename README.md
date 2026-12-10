@@ -11,6 +11,7 @@ Why: a podcast with a few hundred megabytes of MP3s per episode makes a reposito
 * StaticForge core `eicc/staticforge` ^3.4.
 * PHP 8.5.
 * Optional: the [StaticForge Podcast](https://github.com/calevans/staticforge-podcast) feature, if you publish podcast episodes. See [Podcast episodes](#podcast-episodes).
+* Optional: the [StaticForge Gallery](https://github.com/calevans/staticforge-gallery) feature, version 3.1 or later, if you offload gallery images. See [Photo galleries](#photo-galleries).
 * An S3 bucket, or a bucket on an S3-compatible service (DigitalOcean Spaces, MinIO, and similar), that visitors can read. The package sends the files; it does not make the bucket public. Either allow public reads in the bucket policy, or serve the bucket through a CDN and set `public_url` (see [Configuration](#configuration)).
 * Credentials that can write to the bucket. Typical needs: `s3:PutObject` and `s3:GetObject` for `media:upload` and `media:download`, `s3:ListBucket` for `media:status` and for clear error messages, and `s3:DeleteObject` for `media:prune`.
 
@@ -401,6 +402,24 @@ An episode that is already offloaded is not re-tagged when you change its frontm
 
 **Length check.** For an episode the Podcast Feature tagged, the file that is uploaded must be exactly as long, in bytes, as the length the Podcast Feature reported for the episode. If it isn't, the run stops before uploading that file, with `is not the N bytes the podcast package recorded`. This protects you from publishing a partial file while the feed advertises a different length.
 
+## Photo galleries
+
+This section applies only if your site uses the [StaticForge Gallery](https://github.com/calevans/staticforge-gallery) feature, version 3.1 or later. That feature is optional: this package does not require it.
+
+If you list `jpg`, `jpeg` or `png` in `extensions`, the gallery's images are offloaded like any other file, and the local copies are deleted. You don't change how you write galleries:
+
+```
+[[gallery path="assets/images/trip" id="trip"]]
+```
+
+What happens:
+
+* The gallery asks, through its `GALLERY_COLLECT_IMAGES` event, for images that are not on disk. This package answers with every manifest object under the gallery's path, including those in subfolders.
+* The gallery lists those images together with any still on disk, in the same order and with the same titles. Its `/assets/...` URLs are then rewritten to S3 URLs like any other link, including the "Load more" images.
+* The gallery shows offloaded images whether or not the folder still exists in `content/`, so a fresh checkout that no longer has the images still renders the full gallery.
+
+Gallery 3.0.x does not fire the event, so it shows no offloaded images. Upgrade it to 3.1 or later.
+
 ## Git
 
 Commit `s3-media.json`. Do not ignore it. It is the only record of what is in your bucket. If it isn't committed, a deploy from a fresh checkout stops, and `media:prune` has no way to know what you retired.
@@ -425,6 +444,8 @@ These are known and are not worked around.
 * **Pages cached by `site:render --incremental` keep their old links.** See the next section.
 * **Evicted podcast episodes are not re-tagged** when their frontmatter changes. Follow [Re-tag an offloaded podcast episode](#re-tag-an-offloaded-podcast-episode).
 * **Offloaded image types can't get Responsive Images variants.** If you list `jpg` or `png` in `extensions`, the variants the Responsive Images feature builds from those files are no longer made.
+* **A gallery that uses the legacy short path cannot be resolved once its folder is gone.** `path="trip"` is resolved under `assets/images/` by checking the folder on disk. Use the full path, `path="assets/images/trip"`.
+* **Gallery 3.0.x shows no offloaded images.** Use gallery 3.1 or later.
 * **CSS `url()` references are not rewritten.** Media linked from a stylesheet keeps its local path.
 * **`--keep` lasts one run.** The next upload run deletes the local copy.
 * **Commit the manifest.** A deploy stops when the manifest in your working tree lacks files that pages reference.

@@ -247,6 +247,7 @@ Results are memoised per build, and the memo is reset at `PRE_LOOP`.
 | `PRE_RENDER` | 60 | After the podcast package (50). Three jobs: (a) path mode on `audio_url`/`video_url`, all rows; (b) URL mode on every other whole-string metadata value, walking nested arrays; (c) when `audio_file`/`video_file` names a local offloadable file, add the path to the **tagged** set, and record `itunes_duration` if it is set. |
 | `MARKDOWN_CONVERTED` | 100 | URL mode on the body HTML. Runs before podcast show-note capture (900). |
 | `POST_RENDER` | 90 | URL mode on the full page. Runs before feed and search collectors (100–120) and `ResponsiveImages` (150). |
+| `GALLERY_COLLECT_IMAGES` | 100 | Optional gallery integration (see `plan_gallery_integration.md`). `GalleryImages` appends every manifest object under the gallery path, as a path relative to it, to the event's `files`. Matches the event with `instanceof` and a literal event name, so the gallery package is never autoloaded when absent. |
 | `UPLOAD_CHECK_FILE` | 100 | Deploy offload (6.6). This listener is **exempt** from catch-and-log. |
 
 **How rewriting works**
@@ -397,6 +398,7 @@ It exits FAILURE if an entry in `objects` is missing from the bucket, or if the 
 - **Canonical host.** Absolute links are matched only against the configured `SITE_BASE_URL` and `UPLOAD_URL`. Links that use a different host (for example `www.` versus the bare domain) are not rewritten.
 - **Incremental builds.** Pages cached by `site:render --incremental` (the dev server) are not re-rendered when a file is offloaded. Before writing the README, read `../staticforge/documents/plan_incremental_build.md` and the incremental code path, so it can state the exact behaviour and the command to recommend.
 - **Evicted podcast episodes are not re-tagged** when their frontmatter changes. To re-tag one, run `media:download <path>`, then `media:upload --replace <path>`.
+- **Gallery integration needs gallery 3.1 or later.** Gallery 3.0.x never fires `GALLERY_COLLECT_IMAGES`, so offloaded images are missing. A gallery using the legacy short path (`path="trip"`) cannot be resolved once its folder is gone.
 - **Offloaded image types** can no longer get `ResponsiveImages` variants.
 - **CSS `url()`** references are not rewritten.
 - **`--keep`** lasts only until the next upload run.
@@ -431,6 +433,7 @@ src/
     MediaResolver.php         section 6.4, memoised per build
     ReferenceRewriter.php     rewriteHtml(), rewriteMetadata(); path mode and URL mode
     PodcastFrontmatter.php    PRE_RENDER 40 fill-in, and the 60 capture
+    GalleryImages.php         GALLERY_COLLECT_IMAGES: adds offloaded manifest keys under a gallery path
   Offload/
     SiteSetup.php             lazily resolves config, manifest and object store from the container; locked()
     ReadySetup.php            readonly: a valid config plus a usable, location-matched manifest

@@ -3,7 +3,7 @@ Replacement for the "S3 Media Offload" entry in `staticforge/content/features/ex
 ```markdown
 ### **[S3 Media Offload](https://github.com/calevans/StaticForgeS3)**
 (`calevans/staticforge-s3`)<br />
-Keeps the media you choose, such as `mp3` and `mp4` files, in an AWS S3 bucket (or an S3-compatible service) instead of in your repository and on your web server. Pages, feeds and frontmatter keep their normal local paths in your content, and every build renders them as S3 or CDN URLs. Adds `media:upload`, `media:download`, `media:status` and `media:prune` commands, records what it uploaded in a `s3-media.json` file you commit, and offloads automatically during `site:upload`. Works with the Podcast Feature when a site uses it, and does not need it.<br /><br />
+Keeps the media you choose, such as `mp3` and `mp4` files, in an AWS S3 bucket (or an S3-compatible service) instead of in your repository and on your web server. Pages, feeds and frontmatter keep their normal local paths in your content, and every build renders them as S3 or CDN URLs. Adds `media:upload`, `media:download`, `media:status` and `media:prune` commands, records what it uploaded in a `s3-media.json` file you commit, and offloads automatically during `site:upload`. Works with the Podcast Feature and the Gallery Feature (3.1 or later) when a site uses them, and does not need either.<br /><br />
 ```
 
 Notes for the owner:

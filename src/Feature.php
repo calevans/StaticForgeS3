@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Calevans\StaticForgeS3;
 
+use Calevans\Gallery\Events\CollectImagesEvent;
 use Calevans\StaticForgeS3\Build\BuildState;
+use Calevans\StaticForgeS3\Build\GalleryImages;
 use Calevans\StaticForgeS3\Build\MediaResolver;
 use Calevans\StaticForgeS3\Build\PodcastFrontmatter;
 use Calevans\StaticForgeS3\Build\ReferenceRewriter;
@@ -44,6 +46,7 @@ final class Feature extends BaseFeature implements FeatureInterface, Configurabl
     private readonly DeployGate $gate;
     private ?ReferenceRewriter $rewriter = null;
     private ?PodcastFrontmatter $frontmatter = null;
+    private ?GalleryImages $gallery = null;
 
     /**
      * @param OutputInterface|null $output stdout by default; receives the dry-run report lines
@@ -152,6 +155,26 @@ final class Feature extends BaseFeature implements FeatureInterface, Configurabl
     }
 
     /**
+     * Not typed as CollectImagesEvent: the gallery package is optional, and instanceof on an absent class is false.
+     * The event name is a literal, not the gallery constant, because attribute arguments are evaluated at registration.
+     */
+    #[EventListener('GALLERY_COLLECT_IMAGES', priority: 100)]
+    public function handleGalleryCollectImages(Event $event): void
+    {
+        if (!$event instanceof CollectImagesEvent) {
+            return;
+        }
+
+        try {
+            $this->gallery?->addOffloaded($event);
+        } catch (Throwable $e) {
+            $this->rewriteFailed(
+                "failed to list offloaded gallery images for {$event->galleryPath}: {$e->getMessage()}"
+            );
+        }
+    }
+
+    /**
      * Deliberately not wrapped in catch-and-log: a deploy that cannot offload must fail, not publish pages
      * that point at media which is not in S3. Core catches \Exception, so everything is surfaced as one.
      */
@@ -228,7 +251,7 @@ YAML;
     {
         $this->gate->reset();
         $this->state->reset();
-        $this->rewriter = $this->frontmatter = null;
+        $this->rewriter = $this->frontmatter = $this->gallery = null;
 
         $ready = $this->setup->resolve();
         if ($ready !== null) {
@@ -254,6 +277,7 @@ YAML;
         $rewriter = new ReferenceRewriter($resolver, $baseUrls, $ready->offload->publicUrl);
 
         $this->frontmatter = new PodcastFrontmatter($rewriter, $ready->manifest, $ready->source, $this->state);
+        $this->gallery = new GalleryImages($ready->manifest);
         $this->rewriter = $rewriter;
     }
 }

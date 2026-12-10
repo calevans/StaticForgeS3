@@ -1,0 +1,16 @@
+<?php
+
+namespace Calevans\Gallery\Events;
+
+// Real class extends EICC\StaticForge\Core\Events\Event; PHPStan cannot resolve that parent from a stub, and nothing here needs it.
+class CollectImagesEvent
+{
+    public const NAME = 'GALLERY_COLLECT_IMAGES';
+
+    /**
+     * @param list<string> $files
+     */
+    public function __construct(public readonly string $galleryPath, public array $files)
+    {
+    }
+}

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Calevans\StaticForgeS3\Tests\Unit;
 
+use Calevans\Gallery\Events\CollectImagesEvent;
 use Calevans\StaticForgeS3\Build\BuildState;
 use Calevans\StaticForgeS3\Console\InvocationContext;
 use Calevans\StaticForgeS3\Exceptions\OffloadException;
@@ -16,6 +17,7 @@ use Calevans\StaticForgeS3\Storage\ObjectStore;
 use Calevans\StaticForgeS3\Tests\Support\DeployApplication;
 use Calevans\StaticForgeS3\Tests\Support\HookedObjectStore;
 use Calevans\StaticForgeS3\Tests\Support\InMemoryObjectStore;
+use Calevans\StaticForgeS3\Tests\Support\ThrowingCollectImagesEvent;
 use Calevans\StaticForgeS3\Tests\Support\ThrowingRenderEvent;
 use Calevans\StaticForgeS3\Tests\TestCase;
 use EICC\StaticForge\Core\EventManager;
@@ -670,6 +672,210 @@ final class FeatureTest extends TestCase
         );
         $event->armed = false;
         self::assertSame(['audio_file' => 'assets/ep1.mp3'], $event->metadata);
+    }
+
+    // Gallery integration
+
+    private function galleryConfig(): void
+    {
+        $this->container->updateVariable('site_config', [
+            's3_offload' => ['extensions' => ['jpg', 'png'], 'public_url' => self::CDN, 'prefix' => 'site'],
+        ]);
+    }
+
+    /**
+     * @param list<string> $paths
+     */
+    private function offloadImages(array $paths): void
+    {
+        $manifest = MediaManifest::load(
+            $this->root . '/' . MediaManifest::FILENAME,
+            new ManifestLocation('bucket', null, 'site'),
+        );
+        $sha = hash('sha256', 'AAA');
+        foreach ($paths as $path) {
+            $manifest->put($path, new ManifestEntry(3, $sha, $sha, 'image/jpeg'));
+        }
+        $manifest->save();
+    }
+
+    /**
+     * @param list<string> $files
+     */
+    private function collectImages(string $galleryPath, array $files = []): CollectImagesEvent
+    {
+        $event = new CollectImagesEvent($galleryPath, $files);
+        $this->manager->fire('GALLERY_COLLECT_IMAGES', $event);
+
+        return $event;
+    }
+
+    public function testGalleryListenerIsRegisteredAtPriority100(): void
+    {
+        $this->boot();
+
+        self::assertSame([100], array_column($this->manager->getListeners('GALLERY_COLLECT_IMAGES'), 'priority'));
+    }
+
+    public function testGalleryListenerAddsOffloadedImagesRelativeToTheGalleryPath(): void
+    {
+        $this->galleryConfig();
+        $this->offloadImages([
+            'assets/images/trip/a.jpg',
+            'assets/images/trip/day2/b.jpg',
+            'assets/images/trip2/c.jpg',
+        ]);
+        $this->boot(self::NOT_DEPLOY);
+        $this->preLoop();
+
+        $event = $this->collectImages('assets/images/trip', ['on-disk.jpg']);
+
+        self::assertSame(['on-disk.jpg', 'a.jpg', 'day2/b.jpg'], $event->files);
+        self::assertSame([], $this->logs);
+    }
+
+    public function testGalleryListenerIgnoresEventsThatAreNotCollectImagesEvents(): void
+    {
+        $this->galleryConfig();
+        $this->offloadImages(['assets/images/trip/a.jpg']);
+        $this->boot(self::NOT_DEPLOY);
+        $this->preLoop();
+        $event = new Event('GALLERY_COLLECT_IMAGES');
+
+        $this->manager->fire('GALLERY_COLLECT_IMAGES', $event);
+
+        self::assertSame([], $this->logs);
+        self::assertSame([], $this->state->failures());
+    }
+
+    public function testGalleryListenerDoesNothingBeforePreLoop(): void
+    {
+        $this->galleryConfig();
+        $this->offloadImages(['assets/images/trip/a.jpg']);
+        $this->boot(self::NOT_DEPLOY);
+
+        $event = $this->collectImages('assets/images/trip');
+
+        self::assertSame([], $event->files);
+        self::assertSame([], $this->logs);
+    }
+
+    public function testGalleryListenerDoesNothingWhenS3IsNotConfigured(): void
+    {
+        $this->container->updateVariable('site_config', []);
+        unset($_ENV['S3_BUCKET']);
+        $this->boot(self::NOT_DEPLOY);
+        $this->preLoop();
+
+        $event = $this->collectImages('assets/images/trip');
+
+        self::assertSame([], $event->files);
+        self::assertSame([], $this->logs);
+        self::assertSame([], $this->state->failures());
+    }
+
+    public function testGalleryListenerDoesNothingWhenTheConfigurationIsInvalid(): void
+    {
+        $this->container->updateVariable('site_config', ['s3_offload' => ['extensions' => 'nope']]);
+        $this->offloadImages(['assets/images/trip/a.jpg']);
+        $this->boot(self::NOT_DEPLOY);
+        $this->preLoop();
+        $this->logs = [];
+        $this->state->reset();
+
+        $event = $this->collectImages('assets/images/trip');
+
+        self::assertSame([], $event->files);
+        self::assertSame([], $this->logs);
+    }
+
+    public function testGalleryListingFailureIsLoggedRecordedAndStopsALaterDeploy(): void
+    {
+        $this->galleryConfig();
+        $this->offloadImages(['assets/images/trip/a.jpg']);
+        $this->media('assets/ep1.jpg');
+        $this->built('index.html', 'x');
+        $this->boot(self::DEPLOY);
+        $this->preLoop();
+        $event = new ThrowingCollectImagesEvent('assets/images/trip', []);
+        $event->armed = true;
+
+        $this->manager->fire('GALLERY_COLLECT_IMAGES', $event);
+
+        self::assertCount(1, $this->errors());
+        self::assertStringContainsString(
+            'failed to list offloaded gallery images for assets/images/trip: listing failed',
+            $this->errors()[0],
+        );
+        self::assertCount(1, $this->state->failures());
+
+        $this->expectException(OffloadException::class);
+        $this->expectExceptionMessage('could not be rewritten');
+        $this->upload('index.html');
+    }
+
+    public function testRenderedGalleryWithPerSegmentEncodedPathsGetsS3Urls(): void
+    {
+        $this->galleryConfig();
+        $this->offloadImages(['assets/images/my trip/a b.jpg', 'assets/images/my trip/day2/c&d.jpg']);
+        $this->boot(self::NOT_DEPLOY);
+        $this->preLoop();
+
+        $files = $this->collectImages('assets/images/my trip')->files;
+        // Mirrors the gallery 3.1 `src` format: each path segment is rawurlencode()d.
+        $html = '';
+        foreach ($files as $file) {
+            $src = '/' . implode('/', array_map(rawurlencode(...), explode('/', 'assets/images/my trip/' . $file)));
+            $html .= '<img src="' . $src . '" alt="x">';
+        }
+        $markdown = $this->render('MARKDOWN_CONVERTED', $html);
+        $post = $this->render('POST_RENDER', (string) $markdown->renderedContent);
+
+        $expected = '<img src="' . self::CDN . '/site/assets/images/my%20trip/a%20b.jpg" alt="x">'
+            . '<img src="' . self::CDN . '/site/assets/images/my%20trip/day2/c%26d.jpg" alt="x">';
+        self::assertSame($expected, $markdown->renderedContent);
+        self::assertSame($expected, $post->renderedContent);
+        self::assertSame([], $this->state->unresolved());
+    }
+
+    public function testLoadMoreJsonWithUnescapedSlashesIsRewrittenButEscapedSlashesAreNot(): void
+    {
+        $this->galleryConfig();
+        $this->offloadImages(['assets/images/trip/a.jpg', 'assets/images/trip/b.jpg']);
+        $this->boot(self::NOT_DEPLOY);
+        $this->preLoop();
+        $images = [['src' => '/assets/images/trip/a.jpg', 'title' => 'A']];
+        // The full flag set the gallery uses for its Load-more data.
+        $galleryFlags = JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
+        $unescaped = '<script>var more = ' . json_encode($images, $galleryFlags) . ';</script>';
+        $escaped = '<script>var more = ' . json_encode($images) . ';</script>';
+
+        $good = $this->render('POST_RENDER', $unescaped);
+        $legacy = $this->render('POST_RENDER', $escaped);
+
+        self::assertSame(
+            '<script>var more = [{"src":"' . self::CDN . '/site/assets/images/trip/a.jpg","title":"A"}];</script>',
+            $good->renderedContent,
+        );
+        self::assertSame($escaped, $legacy->renderedContent);
+    }
+
+    public function testASiteWithoutTheGalleryNeverAttemptsToAutoloadItsClasses(): void
+    {
+        $script = __DIR__ . '/../Support/gallery_absent.php';
+
+        $process = proc_open(
+            [PHP_BINARY, $script],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+        );
+        self::assertIsResource($process);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        $exit = proc_close($process);
+
+        self::assertSame(0, $exit, $stdout . $stderr);
+        self::assertSame('ok', trim($stdout));
     }
 
     // MARKDOWN_CONVERTED and POST_RENDER

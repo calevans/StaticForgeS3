@@ -24,6 +24,9 @@
         "shipmonk/dead-code-detector": "^0.13.5",
         "squizlabs/php_codesniffer": "^4.0"
     },
+    "suggest": {
+        "calevans/staticforge-gallery": "^3.1, to list offloaded images in photo galleries"
+    },
     "autoload": {
         "psr-4": {
             "Calevans\\StaticForgeS3\\": "src/"
@@ -32,7 +35,8 @@
     "autoload-dev": {
         "psr-4": {
             "Calevans\\StaticForgeS3\\Tests\\": "tests/"
-        }
+        },
+        "exclude-from-classmap": ["tests/Fixtures/"]
     },
     "minimum-stability": "stable",
     "prefer-stable": true,
