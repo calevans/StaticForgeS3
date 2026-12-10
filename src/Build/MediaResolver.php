@@ -44,6 +44,27 @@ final class MediaResolver
     }
 
     /**
+     * Like resolve(), but a path that is neither in the manifest nor in the source tree is left alone without being
+     * recorded or reported: the late pass sees files other features generate into the output (ResponsiveImages
+     * variants), which are not media this feature owns. The memo is not written for those, so a normal pass that
+     * meets the same path still reports it.
+     */
+    public function resolveQuietly(string $path): ?string
+    {
+        if (array_key_exists($path, $this->memo)) {
+            return $this->memo[$path];
+        }
+        if (!MediaManifest::isValidKey($path)) {
+            return null;
+        }
+        if (!$this->manifest->has($path) && (!$this->config->isDesignated($path) || !$this->sourceExists($path))) {
+            return null;
+        }
+
+        return $this->resolve($path);
+    }
+
+    /**
      * Rows 2-3 only: files already in the manifest whose source is gone (or any manifest file in a deploy).
      * Records nothing in BuildState.
      */

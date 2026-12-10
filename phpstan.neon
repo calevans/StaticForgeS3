@@ -17,5 +17,5 @@ parameters:
     # #[EventListener] attribute, and the Feature itself is constructed via
     # FeatureFactory's reflection-based newInstanceArgs(), so the dead-code
     # detector cannot see either kind of call.
-    - message: '#Unused Calevans\\StaticForgeS3\\Feature::(__construct|registerCommands|handlePreLoop|handlePreRenderEvicted|handlePreRender|handleMarkdownConverted|handlePostRender|handleUploadCheckFile|handleGalleryCollectImages)#'
+    - message: '#Unused Calevans\\StaticForgeS3\\Feature::(__construct|registerCommands|handlePreLoop|handlePreRenderEvicted|handlePreRender|handleMarkdownConverted|handlePostRender|handlePostRenderLate|handleUploadCheckFile|handleGalleryCollectImages)#'
       identifier: shipmonk.deadMethod

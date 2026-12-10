@@ -370,4 +370,41 @@ final class MediaResolverTest extends TestCase
         self::assertSame([], $this->state->promised());
         self::assertSame([], $this->state->unresolved());
     }
+
+    public function testResolveQuietlyLeavesUnknownPathsAloneAndRecordsNothing(): void
+    {
+        $this->source('assets/page.html');
+        $resolver = $this->resolver($this->manifest([]), false, $this->neverLogging());
+
+        self::assertNull($resolver->resolveQuietly('assets/ghost.mp3'));
+        self::assertNull($resolver->resolveQuietly('assets/page.html'));
+        self::assertNull($resolver->resolveQuietly('../etc/passwd'));
+        self::assertSame([], $this->state->unresolved());
+    }
+
+    public function testResolveQuietlyDoesNotMemoiseUnknownPaths(): void
+    {
+        $resolver = $this->resolver($this->manifest([]), false);
+
+        $resolver->resolveQuietly('assets/ghost.mp3');
+        $resolver->resolve('assets/ghost.mp3');
+
+        self::assertSame(['assets/ghost.mp3'], $this->state->unresolved());
+    }
+
+    public function testResolveQuietlyRewritesAManifestedPathWhoseSourceIsGone(): void
+    {
+        $resolver = $this->resolver($this->manifest(['assets/a.mp3']), false);
+
+        self::assertSame(self::CDN . '/site/assets/a.mp3', $resolver->resolveQuietly('assets/a.mp3'));
+    }
+
+    public function testResolveQuietlyPromisesADesignatedSourceFileInDeploy(): void
+    {
+        $this->source('assets/new.mp3');
+        $resolver = $this->resolver($this->manifest([]), true);
+
+        self::assertSame(self::CDN . '/site/assets/new.mp3', $resolver->resolveQuietly('assets/new.mp3'));
+        self::assertSame(['assets/new.mp3'], $this->state->promised());
+    }
 }

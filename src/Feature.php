@@ -48,6 +48,9 @@ final class Feature extends BaseFeature implements FeatureInterface, Configurabl
     private ?PodcastFrontmatter $frontmatter = null;
     private ?GalleryImages $gallery = null;
 
+    /** @var array<string, true> pages whose rewrite already failed this build */
+    private array $failedPages = [];
+
     /**
      * @param OutputInterface|null $output stdout by default; receives the dry-run report lines
      */
@@ -155,6 +158,20 @@ final class Feature extends BaseFeature implements FeatureInterface, Configurabl
     }
 
     /**
+     * Priority 999, the top of core's documented 0-999 range: features that inject markup after the first
+     * pass (a popup at 100, say) would otherwise publish local links to deleted files. Rewriting is
+     * idempotent, so the second pass only touches what was added since the first.
+     */
+    #[EventListener('POST_RENDER', priority: 999)]
+    public function handlePostRenderLate(RenderEvent $event): void
+    {
+        // A page whose rewrite already failed is recorded and will stop a deploy; logging it again adds nothing.
+        if (!isset($this->failedPages[$event->filePath])) {
+            $this->rewriteContent($event, quiet: true);
+        }
+    }
+
+    /**
      * Not typed as CollectImagesEvent: the gallery package is optional, and instanceof on an absent class is false.
      * The event name is a literal, not the gallery constant, because attribute arguments are evaluated at registration.
      */
@@ -227,13 +244,14 @@ s3_offload:
 YAML;
     }
 
-    private function rewriteContent(RenderEvent $event): void
+    private function rewriteContent(RenderEvent $event, bool $quiet = false): void
     {
         try {
             if ($this->rewriter !== null && $event->renderedContent !== null) {
-                $event->renderedContent = $this->rewriter->rewriteHtml($event->renderedContent);
+                $event->renderedContent = $this->rewriter->rewriteHtml($event->renderedContent, $quiet);
             }
         } catch (Throwable $e) {
+            $this->failedPages[$event->filePath] = true;
             $this->rewriteFailed("failed to rewrite {$event->filePath}: {$e->getMessage()}");
         }
     }
@@ -252,6 +270,7 @@ YAML;
         $this->gate->reset();
         $this->state->reset();
         $this->rewriter = $this->frontmatter = $this->gallery = null;
+        $this->failedPages = [];
 
         $ready = $this->setup->resolve();
         if ($ready !== null) {

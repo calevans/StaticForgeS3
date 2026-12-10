@@ -156,7 +156,7 @@ Dropping an extension from `extensions` never breaks files you already offloaded
 
 The build rewrites these places:
 
-* The page HTML, including `src`, `href` and `srcset` values, JSON-LD, and `og:` tags.
+* The page HTML, including `src`, `href` and `srcset` values, JSON-LD, and `og:` tags. This includes markup that other Features add to the page, such as a popup. Files that another Feature generates straight into `public/`, such as responsive image variants, stay local.
 * The Markdown body, before feeds and search read it.
 * Frontmatter values that are a whole URL or a root-relative path, including values nested in lists. For `audio_file`, `video_file`, `audio_url` and `video_url`, the value is read as a path under `content/`, the way the Podcast Feature reads it.
 

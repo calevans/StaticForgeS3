@@ -245,7 +245,7 @@ final class FeatureTest extends TestCase
         self::assertSame([100], $priorities($this->manager->getListeners('PRE_LOOP')));
         self::assertSame([40, 60], $priorities($this->manager->getListeners('PRE_RENDER')));
         self::assertSame([100], $priorities($this->manager->getListeners('MARKDOWN_CONVERTED')));
-        self::assertSame([90], $priorities($this->manager->getListeners('POST_RENDER')));
+        self::assertSame([90, 999], $priorities($this->manager->getListeners('POST_RENDER')));
         self::assertSame([100], $priorities($this->manager->getListeners('UPLOAD_CHECK_FILE')));
     }
 
@@ -931,6 +931,93 @@ final class FeatureTest extends TestCase
         self::assertSame('<audio src="' . self::EP1_URL . '"></audio>', $event->renderedContent);
         self::assertSame([], $this->state->unresolved());
         self::assertSame([], $this->logs);
+    }
+
+    public function testMarkupInjectedAfterTheFirstPostRenderPassIsRewrittenByTheLatePass(): void
+    {
+        $this->manifest(['assets/ep1.mp3', 'assets/cover.mp3']);
+        $this->boot(self::NOT_DEPLOY);
+        $this->preLoop();
+        // Stands in for a feature such as a popup that appends site chrome at POST_RENDER 100.
+        $popup = new class () {
+            public function handle(RenderEvent $event): void
+            {
+                $event->renderedContent .= '<img src="/assets/cover.mp3">';
+            }
+        };
+        $this->manager->registerListener('POST_RENDER', [$popup, 'handle'], 100);
+
+        $event = $this->render('POST_RENDER', '<a href="/assets/ep1.mp3">x</a>');
+
+        self::assertSame(
+            '<a href="' . self::EP1_URL . '">x</a><img src="' . self::CDN . '/site/assets/cover.mp3">',
+            $event->renderedContent,
+        );
+        self::assertSame([], $this->state->unresolved());
+    }
+
+    public function testTheLatePassPromisesDesignatedMediaThatOnlyInjectedMarkupLinksToInADeploy(): void
+    {
+        $this->source('assets/ep1.mp3');
+        $this->boot();
+        $this->preLoop();
+        $popup = new class () {
+            public function handle(RenderEvent $event): void
+            {
+                $event->renderedContent .= '<img src="/assets/ep1.mp3">';
+            }
+        };
+        $this->manager->registerListener('POST_RENDER', [$popup, 'handle'], 100);
+
+        $event = $this->render('POST_RENDER', '<p>x</p>');
+
+        self::assertSame('<p>x</p><img src="' . self::EP1_URL . '">', $event->renderedContent);
+        self::assertSame(['assets/ep1.mp3'], $this->state->promised());
+    }
+
+    public function testTheLatePassLeavesOutputOnlyFilesAloneWithoutReportingThem(): void
+    {
+        $this->manifest(['assets/ep1.mp3']);
+        $this->boot(self::NOT_DEPLOY);
+        $this->preLoop();
+        // Stands in for ResponsiveImages, which adds variants that exist only in the output after the first pass.
+        $variants = new class () {
+            public function handle(RenderEvent $event): void
+            {
+                $event->renderedContent .= '<source srcset="/assets/ep1-480w.mp3">';
+            }
+        };
+        $this->manager->registerListener('POST_RENDER', [$variants, 'handle'], 150);
+
+        $event = $this->render('POST_RENDER', '<a href="/assets/ep1.mp3">x</a>');
+
+        self::assertSame(
+            '<a href="' . self::EP1_URL . '">x</a><source srcset="/assets/ep1-480w.mp3">',
+            $event->renderedContent,
+        );
+        self::assertSame([], $this->state->unresolved());
+        self::assertSame([], $this->logs);
+    }
+
+    public function testTheLatePassDoesNotHideAnUnresolvedPathFromALaterNormalPass(): void
+    {
+        $this->boot(self::NOT_DEPLOY);
+        $this->preLoop();
+        $variants = new class () {
+            public function handle(RenderEvent $event): void
+            {
+                $event->renderedContent .= '<img src="/assets/ghost.mp3">';
+            }
+        };
+        $this->manager->registerListener('POST_RENDER', [$variants, 'handle'], 150);
+        $this->render('POST_RENDER', '<p>first page</p>');
+        self::assertSame([], $this->state->unresolved());
+        self::assertSame([], $this->logs);
+        $this->manager->unregisterListener('POST_RENDER', [$variants, 'handle']);
+
+        $this->render('POST_RENDER', '<img src="/assets/ghost.mp3">');
+
+        self::assertSame(['assets/ghost.mp3'], $this->state->unresolved());
     }
 
     public function testNormalBuildKeepsLocalUrlsWhileTheSourceStillExists(): void

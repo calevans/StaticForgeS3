@@ -247,6 +247,7 @@ Results are memoised per build, and the memo is reset at `PRE_LOOP`.
 | `PRE_RENDER` | 60 | After the podcast package (50). Three jobs: (a) path mode on `audio_url`/`video_url`, all rows; (b) URL mode on every other whole-string metadata value, walking nested arrays; (c) when `audio_file`/`video_file` names a local offloadable file, add the path to the **tagged** set, and record `itunes_duration` if it is set. |
 | `MARKDOWN_CONVERTED` | 100 | URL mode on the body HTML. Runs before podcast show-note capture (900). |
 | `POST_RENDER` | 90 | URL mode on the full page. Runs before feed and search collectors (100–120) and `ResponsiveImages` (150). |
+| `POST_RENDER` | 999 | URL mode again, for markup that features inject after the first pass (for example a popup at 100). Idempotent; skipped for a page whose rewrite already failed. Quiet: it runs after ResponsiveImages (150), whose variants exist only in `public/`, so a path that is neither manifested nor in the source tree is left alone and never marked unresolved. A broken link that only injected markup carries therefore goes unreported. |
 | `GALLERY_COLLECT_IMAGES` | 100 | Optional gallery integration (see `plan_gallery_integration.md`). `GalleryImages` appends every manifest object under the gallery path, as a path relative to it, to the event's `files`. Matches the event with `instanceof` and a literal event name, so the gallery package is never autoloaded when absent. |
 | `UPLOAD_CHECK_FILE` | 100 | Deploy offload (6.6). This listener is **exempt** from catch-and-log. |
 

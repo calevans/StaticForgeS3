@@ -31,14 +31,21 @@ final class ReferenceRewriter
 
     /**
      * URL mode over a whole document or fragment. Untouched bytes stay untouched.
+     *
+     * @param bool $quiet leave unknown paths alone without recording or reporting them (see resolveQuietly)
      */
-    public function rewriteHtml(string $html): string
+    public function rewriteHtml(string $html, bool $quiet = false): string
     {
         $result = preg_replace_callback(
             $this->htmlPattern,
-            fn (array $m): string => $this->isPublicUrl($m[0])
-                ? $m[0]
-                : ($this->resolver->resolve(rawurldecode($m[1])) ?? $m[0]),
+            function (array $m) use ($quiet): string {
+                if ($this->isPublicUrl($m[0])) {
+                    return $m[0];
+                }
+                $path = rawurldecode($m[1]);
+
+                return ($quiet ? $this->resolver->resolveQuietly($path) : $this->resolver->resolve($path)) ?? $m[0];
+            },
             $html,
         );
 
