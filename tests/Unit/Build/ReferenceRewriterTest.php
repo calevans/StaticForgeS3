@@ -272,6 +272,71 @@ final class ReferenceRewriterTest extends TestCase
         );
     }
 
+    public function testRewriteHtmlRewritesJsonEscapedPathsAndKeepsThemEscaped(): void
+    {
+        $rewriter = $this->rewriter();
+        $html = '<script type="application/ld+json">{"logo":"\/assets\/a.mp3",'
+            . '"url":"https:\/\/example.com\/assets\/b.mp4","home":"https:\/\/example.com\/"}</script>';
+
+        $once = $rewriter->rewriteHtml($html);
+
+        self::assertSame(
+            '<script type="application/ld+json">{"logo":"' . str_replace('/', '\/', self::A) . '",'
+                . '"url":"' . str_replace('/', '\/', self::B) . '","home":"https:\/\/example.com\/"}</script>',
+            $once,
+        );
+        self::assertSame($once, $rewriter->rewriteHtml($once));
+        self::assertSame([], $this->state->unresolved());
+    }
+
+    public function testRewriteHtmlSurvivesALongJsonEscapedRunSuchAsAnInlineBase64Image(): void
+    {
+        $html = '<script type="application/json">' . json_encode(['img' => '/9j/' . str_repeat('AbC/', 50000)])
+            . '</script><a href="/assets/a.mp3">';
+
+        self::assertStringEndsWith('<a href="' . self::A . '">', $this->rewriter()->rewriteHtml($html));
+    }
+
+    public function testRewriteHtmlRewritesJsonEscapedPathsUnderASubPathBase(): void
+    {
+        $rewriter = $this->rewriter(['https://example.com/sub/']);
+        $html = '{"a":"\/sub\/assets\/a.mp3","b":"HTTPS:\/\/EXAMPLE.COM\/sub\/assets\/b.mp4?v=1"}';
+
+        self::assertSame(
+            '{"a":"' . str_replace('/', '\/', self::A) . '","b":"' . str_replace('/', '\/', self::B) . '?v=1"}',
+            $rewriter->rewriteHtml($html),
+        );
+        self::assertSame([], $this->state->unresolved());
+    }
+
+    public function testRewriteHtmlIsIdempotentForJsonEscapedPathsWhenPublicUrlIsOnTheSitesOwnHost(): void
+    {
+        $rewriter = $this->rewriter(['https://example.com/'], ['assets/a.mp3'], 'https://example.com/media');
+
+        $once = $rewriter->rewriteHtml('{"a":"\/assets\/a.mp3"}');
+
+        self::assertSame('{"a":"https:\/\/example.com\/media\/assets\/a.mp3"}', $once);
+        self::assertSame($once, $rewriter->rewriteHtml($once));
+        self::assertSame($once, $rewriter->rewriteHtml($once, quiet: true));
+        self::assertSame([], $this->state->unresolved());
+    }
+
+    public function testRewriteHtmlQuietlyRewritesJsonEscapedPathsAndLeavesUnknownOnesUnrecorded(): void
+    {
+        self::assertSame(
+            '{"a":"' . str_replace('/', '\/', self::A) . '","g":"\/assets\/ghost.mp3"}',
+            $this->rewriter()->rewriteHtml('{"a":"\/assets\/a.mp3","g":"\/assets\/ghost.mp3"}', quiet: true),
+        );
+        self::assertSame([], $this->state->unresolved());
+    }
+    public function testRewriteHtmlDoesNotReadTheTailOfAJsonEscapedPathAsARootRelativePath(): void
+    {
+        $html = '{"logo":"\/assets\/ghost.mp3"}';
+
+        self::assertSame($html, $this->rewriter()->rewriteHtml($html));
+        self::assertSame(['assets/ghost.mp3'], $this->state->unresolved());
+    }
+
     public function testRewriteHtmlLeavesUnresolvableMatchesInPlaceAndRecordsThem(): void
     {
         $html = '<a href="/assets/ghost.mp3">';

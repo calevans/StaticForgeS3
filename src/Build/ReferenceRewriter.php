@@ -13,7 +13,15 @@ final class ReferenceRewriter
      */
     private const PATH_CHARS = '[^\s"\'<>()\\\\?#,&]+';
 
+    /**
+     * The same, inside JSON that escapes its slashes (json_encode's default, as in JSON-LD): "\/assets\/x.jpg".
+     * Possessive: a backtracking repeat of an alternation exhausts the PCRE JIT stack after ~10k characters, which
+     * an inline base64 image ("\/9j\/...") easily reaches.
+     */
+    private const ESCAPED_PATH_CHARS = '(?:[^\s"\'<>()\\\\?#,&]|\\\\/)++';
+
     private readonly string $htmlPattern;
+    private readonly string $escapedPattern;
     private readonly string $valuePattern;
 
     /**
@@ -26,6 +34,7 @@ final class ReferenceRewriter
     ) {
         $alternatives = self::alternatives($baseUrls);
         $this->htmlPattern = '~(?|' . $alternatives . ')~';
+        $this->escapedPattern = '~(?|' . self::alternatives($baseUrls, escaped: true) . ')~';
         $this->valuePattern = '~\A(?|' . $alternatives . ')([?#].*)?\z~s';
     }
 
@@ -37,23 +46,37 @@ final class ReferenceRewriter
     public function rewriteHtml(string $html, bool $quiet = false): string
     {
         $result = preg_replace_callback(
-            $this->htmlPattern,
+            $this->escapedPattern,
             function (array $m) use ($quiet): string {
-                if ($this->isPublicUrl($m[0])) {
-                    return $m[0];
-                }
-                $path = rawurldecode($m[1]);
+                $url = $this->resolveMatch(str_replace('\/', '/', $m[0]), str_replace('\/', '/', $m[1]), $quiet);
 
-                return ($quiet ? $this->resolver->resolveQuietly($path) : $this->resolver->resolve($path)) ?? $m[0];
+                return $url === null ? $m[0] : str_replace('/', '\/', $url);
             },
             $html,
         );
+        if ($result !== null) {
+            $result = preg_replace_callback(
+                $this->htmlPattern,
+                fn (array $m): string => $this->resolveMatch($m[0], $m[1], $quiet) ?? $m[0],
+                $result,
+            );
+        }
 
         if ($result === null) {
             throw new OffloadException('Reference rewriting failed: ' . preg_last_error_msg());
         }
 
         return $result;
+    }
+
+    private function resolveMatch(string $match, string $path, bool $quiet): ?string
+    {
+        if ($this->isPublicUrl($match)) {
+            return null;
+        }
+        $path = rawurldecode($path);
+
+        return $quiet ? $this->resolver->resolveQuietly($path) : $this->resolver->resolve($path);
     }
 
     /**
@@ -139,9 +162,11 @@ final class ReferenceRewriter
      * Every alternative captures the path in group 1 (branch reset). Longer base paths come first so
      * "/sub/assets/x.mp3" is not read as the root-relative path "sub/assets/x.mp3" of a base without a path.
      *
+     * With $escaped, every slash is matched as "\/" instead.
+     *
      * @param list<string> $baseUrls
      */
-    private static function alternatives(array $baseUrls): string
+    private static function alternatives(array $baseUrls, bool $escaped = false): string
     {
         /** @var array<string, array{origin: string, prefix: string}> $bases */
         $bases = [];
@@ -166,14 +191,19 @@ final class ReferenceRewriter
         usort($prefixes, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
         usort($bases, static fn (array $a, array $b): int => strlen($b['prefix']) <=> strlen($a['prefix']));
 
-        $path = '(' . self::PATH_CHARS . ')';
+        $path = '(' . ($escaped ? self::ESCAPED_PATH_CHARS : self::PATH_CHARS) . ')';
+        $quote = static fn (string $literal): string => preg_quote(
+            $escaped ? str_replace('/', '\/', $literal) : $literal,
+            '~',
+        );
         $alternatives = [];
         foreach ($bases as $base) {
-            $alternatives[] = '(?<![A-Za-z0-9+.-])(?i:' . preg_quote($base['origin'], '~') . ')'
-                . preg_quote($base['prefix'], '~') . '/' . $path;
+            $alternatives[] = '(?<![A-Za-z0-9+.-])(?i:' . $quote($base['origin']) . ')'
+                . $quote($base['prefix'] . '/') . $path;
         }
+        // A backslash before the slash is a JSON-escaped path, which only the escaped pattern may read.
         foreach ($prefixes as $prefix) {
-            $alternatives[] = '(?<![\w.\~%:/@+-])' . preg_quote($prefix, '~') . '/' . $path;
+            $alternatives[] = '(?<![\w.\~%:/@+\\\\-])' . $quote($prefix . '/') . $path;
         }
 
         return implode('|', $alternatives);

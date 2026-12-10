@@ -838,7 +838,7 @@ final class FeatureTest extends TestCase
         self::assertSame([], $this->state->unresolved());
     }
 
-    public function testLoadMoreJsonWithUnescapedSlashesIsRewrittenButEscapedSlashesAreNot(): void
+    public function testLoadMoreJsonIsRewrittenWithOrWithoutEscapedSlashes(): void
     {
         $this->galleryConfig();
         $this->offloadImages(['assets/images/trip/a.jpg', 'assets/images/trip/b.jpg']);
@@ -857,7 +857,11 @@ final class FeatureTest extends TestCase
             '<script>var more = [{"src":"' . self::CDN . '/site/assets/images/trip/a.jpg","title":"A"}];</script>',
             $good->renderedContent,
         );
-        self::assertSame($escaped, $legacy->renderedContent);
+        self::assertSame(
+            '<script>var more = [{"src":"' . str_replace('/', '\/', self::CDN . '/site/assets/images/trip/a.jpg')
+                . '","title":"A"}];</script>',
+            $legacy->renderedContent,
+        );
     }
 
     public function testASiteWithoutTheGalleryNeverAttemptsToAutoloadItsClasses(): void
